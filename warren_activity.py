@@ -16,14 +16,15 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from warren import _Lazy
+
+shutil, subprocess, tempfile = map(_Lazy, ("shutil", "subprocess", "tempfile"))
 
 # Windows: start console children (git, taskkill, python) without a console window of their own.
 # Without this, a process that has no visible console (the background watcher, hooks run by a GUI app)
@@ -51,6 +52,8 @@ IGNORE_DIRS = {".git", ".warren", "node_modules", "__pycache__", ".venv", "venv"
 # style: how the config file is laid out · deny: how a before-tool hook says no · events: phase → event name
 
 _CLAUDE_EVENTS = {"pre": "PreToolUse", "post": "PostToolUse"}
+# Before these Warren has something to say or to note down. Before a read or a search it only cost time.
+_CLAUDE_PRE = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|AskUserQuestion"
 
 
 def _appdata(*parts: str) -> str:
@@ -61,7 +64,7 @@ def _appdata(*parts: str) -> str:
 # Agents Warren supports itself. warren_hooks.py adds the others when it is present.
 SPEC: dict[str, dict] = {
     "claude":   {"label": "Claude Code", "style": "claude", "path": "~/.claude/settings.json", "key": "hooks",
-                 "events": _CLAUDE_EVENTS, "matcher": "*", "timeout": 10, "deny": "hso", "cli": ("claude",)},
+                 "events": _CLAUDE_EVENTS, "matcher": "*", "pre_matcher": _CLAUDE_PRE, "timeout": 10, "deny": "hso", "cli": ("claude",)},
     "codex":    {"label": "Codex", "style": "claude", "path": "~/.codex/hooks.json", "key": "hooks",
                  "events": _CLAUDE_EVENTS, "matcher": "*", "deny": "hso", "cli": ("codex",),
                  "note": "act.note_codex"},  # a message key (see MESSAGES)
@@ -424,7 +427,7 @@ def norm_tool(raw: str | None) -> str:
 
 
 _FILE_KEYS = ("file_path", "filePath", "filepath", "path", "file", "target_file", "targetFile", "TargetFile", "filename",
-              "notebook_path", "absolute_path", "AbsolutePath", "relative_path", "uri")
+              "notebook_path", "absolute_path", "AbsolutePath", "relative_path", "uri", "Path")
 _PATCH_RE = re.compile(r"^\*\*\* (?:Update|Add|Delete) File: (.+?)\s*$", re.M)
 _MOVE_RE = re.compile(r"^\*\*\* Move to: (.+?)\s*$", re.M)
 
@@ -481,25 +484,50 @@ def after_edit(raw: str, inp, text: str, file: str) -> str | bool | None:
     elif not isinstance(inp, dict):
         return None
     elif norm_tool(raw) == "write":
-        new = _get(inp, "content", "file_text", "contents", "CodeContent")
-        return new.replace("\r\n", "\n") if isinstance(new, str) else None
+        new = next((inp[k] for k in ("content", "file_text", "contents", "CodeContent", "Content") if k in inp), None)
+        if not isinstance(new, str):
+            return None
+        return (text if inp.get("Append") is True else "") + new.replace("\r\n", "\n")
     else:
-        chunks = _get(inp, "edits", "ReplacementChunks")
+        chunks = _get(inp, "edits", "ReplacementChunks", "Edits")
         edits = []
         for c in chunks if isinstance(chunks, list) else [inp]:
-            old = _get(c, "old_string", "old_str", "oldString", "TargetContent")
-            new = next((c[k] for k in ("new_string", "new_str", "newString", "ReplacementContent") if k in c), None) if isinstance(c, dict) else None
+            old = _get(c, "old_string", "old_str", "oldString", "TargetContent", "Target")
+            new = next((c[k] for k in ("new_string", "new_str", "newString", "ReplacementContent", "Replacement") if k in c), None) if isinstance(c, dict) else None
             if not isinstance(old, str) or not isinstance(new, str):
                 return None
-            edits.append((old, new, bool(_get(c, "replace_all", "replaceAll", "AllowMultiple"))))
+            # Antigravity's edit_file (Target) replaces every match
+            edits.append((old, new, bool(_get(c, "replace_all", "replaceAll", "AllowMultiple", "Target"))))
     if not edits:
         return None
+    if isinstance(inp, dict) and isinstance(inp.get("Edits"), list):
+        return _replace_at_once(text, edits)
     for old, new, every in edits:
         old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
         if not old or old not in text:
             return False
         text = text.replace(old, new) if every else text.replace(old, new, 1)
     return text
+
+
+def _replace_at_once(text: str, edits: list[tuple[str, str, bool]]) -> str | bool:
+    """Antigravity looks up every item of `Edits` in the text as it was before the call, and makes all of them or none."""
+    found = []
+    for old, new, _ in edits:
+        old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
+        if not old or old not in text:
+            return False
+        at = text.find(old)
+        while at >= 0:
+            found.append((at, at + len(old), new))
+            at = text.find(old, at + len(old))
+    out, end = [], 0
+    for start, stop, new in sorted(found):
+        if start < end:  # they overlap
+            return False
+        out += [text[end:start], new]
+        end = stop
+    return "".join(out) + text[end:]
 
 
 def _rel(root: Path, cwd: str, f: str) -> str:
@@ -592,7 +620,7 @@ def parse_event(ev: dict, kind: str, event_arg: str | None) -> dict:
            or os.environ.get("DEVIN_PROJECT_DIR") or os.getcwd())
     return {"event": event, "phase": phase, "raw": str(raw or ""), "tool": norm_tool(str(raw or "")), "input": inp,
             "output": out, "session": str(session) if session else None, "cwd": str(cwd),
-            "id": _get(ev, "tool_use_id", "toolUseId", "toolCallId", "tool_call_id", "callID", "execution_id")}
+            "id": _get(ev, "tool_use_id", "toolUseId", "toolCallId", "tool_call_id", "toolCall.id", "callID", "execution_id")}
 
 
 def identify(root: Path, kind: str, session: str | None, cwd: str, sub: str | None = None) -> str | None:
@@ -653,6 +681,8 @@ def _handle(stdin_text: str, kind: str, event_arg: str | None) -> tuple[str | No
     agent = identify(root, kind, e["session"], e["cwd"], sub)
     if agent is None and kind == "claude":
         return _allow_reply(kind, e["phase"])
+    if agent and kind != "claude":  # warren.cmd_hook does this for Claude Code
+        W._touch_soon(root, agent, active=not W._WAIT_CMD.search(_command(e["input"]) or ""))
     files = list(dict.fromkeys(_rel(root, e["cwd"], f) for f in _raw_files(e["input"])))[:20]
     if not files and kind == "cursor" and isinstance(ev.get("file_path"), str):
         files = [_rel(root, e["cwd"], ev["file_path"])]
@@ -763,7 +793,8 @@ def _install_claude_style(kind: str, path: Path, remove: bool) -> list[str]:
     hooks = s if spec["key"] is None else s.setdefault(spec["key"], {})
     events = dict(spec["events"])
     if kind == "claude":  # Warren's own message delivery and debate gate ride on these too
-        events.update(prompt="UserPromptSubmit", stop="Stop")
+        events.update(prompt="UserPromptSubmit", stop="Stop", compact="SessionStart")
+    matchers = {"pre": spec.get("pre_matcher", spec.get("matcher")), "post": spec.get("matcher"), "compact": "compact"}
     changed = []
     for phase, ev in events.items():
         groups = hooks.get(ev, [])
@@ -776,13 +807,22 @@ def _install_claude_style(kind: str, path: Path, remove: bool) -> list[str]:
                 changed.append(ev)
             continue
         if mine:
+            if kind == "claude" and phase == "pre" and (old := [g for g in mine if g.get("matcher") == "*"]):  # as 0.2.0a1 installed it
+                ours = next(h for h in old[0]["hooks"] if _ours(h.get("command")))
+                for g in old:  # hooks of others in the same group stay as they are
+                    g["hooks"] = [h for h in g["hooks"] if not _ours(h.get("command"))]
+                at = next(i for i, g in enumerate(groups) if g is old[0])
+                if len(old) == len(mine):
+                    groups.insert(at + 1, {"matcher": matchers["pre"], "hooks": [ours]})
+                hooks[ev] = [g for g in groups if g["hooks"]]
+                changed.append(ev)
             continue
         h = {"type": "command", "command": hook_command(kind, phase if phase in ("pre", "post") else None)}
         if spec.get("timeout"):
             h["timeout"] = spec["timeout"]
         g = {"hooks": [h]}
-        if phase in ("pre", "post") and spec.get("matcher") is not None:
-            g["matcher"] = spec["matcher"]
+        if matchers.get(phase) is not None:
+            g["matcher"] = matchers[phase]
         hooks.setdefault(ev, []).append(g)
         changed.append(ev)
     if spec["key"] is not None and not hooks:
@@ -790,6 +830,9 @@ def _install_claude_style(kind: str, path: Path, remove: bool) -> list[str]:
     if changed:
         _save(path, s)
     return changed
+
+
+AGY_MAIL = ("PreInvocation", "Stop")  # warren._agy_turn
 
 
 def _install_agy(path: Path, remove: bool) -> list[str]:
@@ -800,15 +843,16 @@ def _install_agy(path: Path, remove: bool) -> list[str]:
             _save(path, s)
             return ["warren"]
         return []
-    if "warren" in s:
-        return []
     spec = SPEC["agy"]
-    s["warren"] = {"enabled": True}
-    s["warren"] |= {ev: [{"matcher": spec["matcher"], "hooks": [{"type": "command", "command": hook_command("agy", ph),
-                                                                 "timeout": spec["timeout"]}]}]
-                   for ph, ev in spec["events"].items()}
-    _save(path, s)
-    return list(spec["events"].values())
+    want = {ev: [{"matcher": spec["matcher"], "hooks": [{"type": "command", "command": hook_command("agy", ph), "timeout": spec["timeout"]}]}]
+            for ph, ev in spec["events"].items()}
+    want |= {ev: [{"type": "command", "command": hook_command("agy", None), "timeout": spec["timeout"]}] for ev in AGY_MAIL}  # no matcher here
+    have = s.setdefault("warren", {"enabled": True})
+    added = [ev for ev in want if ev not in have]  # all of them, or what an earlier version did not install
+    if added:
+        have |= {ev: want[ev] for ev in added}
+        _save(path, s)
+    return added
 
 
 def install(kind: str, override: Path | None = None, remove: bool = False) -> tuple[Path, list[str]]:
@@ -845,10 +889,29 @@ def installed(kind: str, override: Path | None = None) -> bool:
     return f"--kind {kind}" in text
 
 
-def join_hint(kind: str) -> str | None:
+def outdated(kind: str) -> bool:
+    """Was this hook installed by an earlier version that set it up differently?"""
+    if norm_kind(kind) == "agy":
+        return any(ev not in _load_obj(_target("agy", None), "warren").get("warren", {}) for ev in AGY_MAIL)
+    if norm_kind(kind) != "claude":
+        return False
+    hooks = _load_obj(_target("claude", None), "hooks").get("hooks", {})
+    mine = {ev: [g for g in hooks.get(ev, []) if any(_ours(h.get("command")) for h in g.get("hooks", []))] for ev in ("PreToolUse", "SessionStart")}
+    return not mine["SessionStart"] or any(g.get("matcher") == "*" for g in mine["PreToolUse"])
+
+
+def in_antigravity() -> bool:
+    return bool(os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))
+
+
+def hook_kind(kind: str) -> str:
+    """Whose hook an agent of this kind needs: "gemini" agents may run in Antigravity, whose app puts nothing on PATH."""
     k = norm_kind(kind)
-    if k == "gemini" and shutil.which("agy") and not shutil.which("gemini"):  # "gemini" agents here run in Antigravity
-        k = "agy"
+    return "agy" if k == "gemini" and (in_antigravity() or shutil.which("agy") and not shutil.which("gemini")) else k
+
+
+def join_hint(kind: str) -> str | None:
+    k = hook_kind(kind)
     if k in SPEC and not installed(k):
         return _t("act.hint_hook", kind=k, note=" — " + _t(SPEC[k]["note"]) if SPEC[k].get("note") else "")
     if k in NO_HOOKS:
@@ -1384,6 +1447,10 @@ def _ago(ts: str) -> str:
     return f"{sec}s" if sec < 60 else f"{sec // 60}m" if sec < 3600 else f"{sec // 3600}h"
 
 
+def watch_line(root: Path) -> str:
+    return f"monitor: watch {'on' if watch_running(root) else 'off'}"
+
+
 def status_lines(root: Path) -> list[str]:
     recs = read(root, n=2000)
     last: dict[str, dict] = {}
@@ -1392,7 +1459,7 @@ def status_lines(root: Path) -> list[str]:
         last[r.get("agent", "?")] = r
         if r.get("source") == "hook":
             hooked.add(r.get("agent", ""))
-    lines = [f"monitor: watch {'on' if watch_running(root) else 'off'}"]
+    lines = [watch_line(root)]
     for name, a in W._agents(root).items():
         k = norm_kind((a or {}).get("kind"))
         stage = _t("act.stage1") if name in hooked else (_t("act.stage0") + (_t("act.can_hook") if k in SPEC else ""))

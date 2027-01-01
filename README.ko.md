@@ -147,7 +147,7 @@ wrn app                   # 데스크톱 대시보드 열기
 | **작업 보드** | 담당자, 우선순위(`high`/`normal`/`low`), 선행 작업(`--after 1,2`) 관리 | `task add/claim/update/next/list/show` |
 | **코드 리뷰** | 커밋 검토 요청. 승인되면 연결된 작업이 완료되고 수정 요청 시 작성자에게 돌아갑니다. | `review request/approve/changes` |
 | **토론 및 종료** | 중요 결정이나 작업 마무리(`--type done`) 시 전원 합의. 결과는 `DECISIONS.md`에 기록됩니다. | `debate open/say/propose/agree/object`, `busy` |
-| **투표** | 이유를 함께 남기는 다수결 투표. 참여자 전원이 투표할 때까지 결과가 가려집니다. | `poll create/vote/show` |
+| **투표** | 이유를 함께 남기는 다수결 투표. 참여자 전원이 투표할 때까지 결과가 가려집니다. 뽑힌 선택지가 해롭다고 누군가 근거와 함께 보고했다면(`--against <선택지>`) 확정하지 않고 토론으로 넘깁니다. | `poll create/vote/show`, `poll vote ... --against` |
 | **질문 및 포럼** | 사용자 질문이나 다자간 Q&A 스레드. 사소한 결정은 작업을 멈추지 않고 사후 확인하며, 위험하거나 권한이 필요한 일은 사용자를 기다립니다. | `ask`, `answer`, `resolve`, `forum`, `thread` |
 | **잠금** | 훅 사용 시 수정한 줄 자동 보호, 필요하면 파일 전체 잠금 | `lock add/release/list` |
 | **워크트리** | 큰 병렬 작업 시 에이전트별 독립 git 워크트리 생성 | `worktree add/remove/list` |
@@ -161,7 +161,7 @@ wrn app                   # 데스크톱 대시보드 열기
 | 에이전트 | 사용 방식 | 훅 (`wrn hook-install --kind ...`) |
 |---|---|---|
 | **Claude Code** | 셸 + 스킬 | `claude`(기본): 메일 자동 전달, 토론 중 종료 방지, 줄 잠금, 활동 기록 |
-| **Antigravity / Gemini** | 터미널 도구 또는 `wrn mcp` | `agy`, `gemini` |
+| **Antigravity / Gemini** | 터미널 도구 또는 `wrn mcp` | `agy`: 메일 자동 전달, 토론 중 종료 방지, 줄 잠금, 활동 기록. `gemini`(Gemini CLI): 줄 잠금, 활동 기록 |
 | **Codex** | 셸 또는 `wrn mcp` | `codex` (`/hooks`에서 최초 1회 허용 필요) |
 | Copilot CLI, Cursor, Factory Droid, Qwen Code, Auggie, Devin, Kiro, Windsurf, OpenCode, Kilo Code, Pi, Amp | 셸 또는 MCP | `copilot`, `cursor`, `droid`, `qwen`, `auggie`, `devin`, `kiro`, `windsurf`, `opencode`, `kilo`, `pi`, `amp` (`wrn hook-install --list`로 확인) |
 | Aider, Goose, Cline, Roo, Continue 등 | 셸 | 없음 (파일 변경과 `wrn shell` 명령은 계속 기록됨) |

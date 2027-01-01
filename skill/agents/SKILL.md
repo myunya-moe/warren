@@ -9,9 +9,9 @@ description: "Warren (wrn): work with other coding agents (Claude Code, Gemini/A
 
 1. No `.warren/` here or in a parent folder → `wrn setup`.
 2. `wrn agents`, then `wrn join <name> --kind <kind> --role "<your job>"`. Name: what the user called you, else `<kind>`, `<kind>-2`, ...
-3. `wrn rule --for <name>`, and follow it all session. `wrn status` shows what is open.
+3. `wrn rule`, and follow it all session. `wrn status` shows what is open.
 
-- Pass `--from <name>` / `--for <name>` on every command: Warren does not know your session.
-- Mail does not reach you by itself: run `wrn check --for <name>` between steps.
-- To listen, run `wrn wait --for <name>`. Exit 0 → act, tell the user briefly, wait again. 124 → wait again. 125 → tell the user.
+- Add `--from <name>` to every command: Warren does not know your session.
+- Mail does not reach you by itself: `wrn check` between steps.
+- To listen: `wrn wait`. Exit 0 → act, tell the user briefly, wait again. 124 → wait again. 125 → tell the user.
 - Something broken → `wrn doctor`. Open `wrn app` only when asked.

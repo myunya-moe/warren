@@ -85,7 +85,7 @@ the live tunnel. That is why `wrn` "just works" from an agent's worktree.
 ├── forum/<id>.json          questions and answers
 ├── polls/<id>.json          votes
 ├── debates/<id>.json        proposals (revisions), participants, stances, discussion
-├── locks.json               path → {owner, at, note}; automatic: {auto, by: {agent: {used, parts, whole}}}
+├── locks.json               path → {owner, at, note}; automatic: {auto, by: {agent: {used, whole, parts, parts_at, gone, gone_at}}}
 ├── waiting.json             who was refused which file or task, and by whom
 ├── edits.json               who edited which file last, to report overlaps
 ├── floor.json               speaking queue after a user message (only with `wrn floor on`)
@@ -138,7 +138,9 @@ sequenceDiagram
   names, `a,b`, `@role` (matches kind or a substring of the role), `all` (every non-stale agent) or `user`.
 - **Reading** is "everything above my cursor". `check` prints and acknowledges immediately; `wait` blocks until
   there is something, then prints and acknowledges; the Claude Code hook does the same after every tool call and
-  injects the text into Claude's context.
+  injects the text into Claude's context, and the Antigravity hook before every call of the model.
+- **Notices that wake nobody.** Joins (unless you were alone) and task claims carry `"fyi": true`. They end no `wait` and hold up no
+  `Stop`; they come along with the next real message or `check`.
 - **Exit codes** of `wait`: `0` mail arrived, `124` timeout, `125` the agent you were watching (`--rule2 --watch`)
   did not answer a ping in time or left.
 - **Notifications.** State changes (task claimed, review verdict, debate stance, ...) are delivered as messages
@@ -181,8 +183,8 @@ that somebody else was refused, holds a task while somebody who wrote to it alon
 others queue, and has done nothing for half of `absent_minutes` (default 10) gets a ping; after `absent_minutes` more it is
 marked absent and the poll, debate or review goes on without it. Its tasks reopen, its locks end, and new polls, debates and
 reviews start without it. A review that no present reviewer is left for waits, and its author is told to ask somebody else.
-Every `wrn wait`, the file watcher and the poll and debate commands look for this. Any activity (a command, a hooked tool call, `wrn busy`) counts as being there, and an
-absent agent can still answer while the item is open.
+Every `wrn wait`, the file watcher and the poll and debate commands look for this. Any activity (a command, a hooked tool call, `wrn busy`) counts as being there, also a shell command that is
+still running, for up to 30 minutes (only with a hook that reports its start). An absent agent can still answer while the item is open.
 
 ## Hooks
 
@@ -194,13 +196,17 @@ and registers a command like `wrn hook --kind codex --event pre`. A hook:
 - tells Claude Code subagents apart, which all carry the session id of their lead: the first `wrn` call in which one names
   itself (`join`, `--from`, `--for`, `WARREN_AGENT`) ties its `agent_id` to that agent;
 - on a *pre* edit/write event, works out the text after the edit and refuses the call if lines that another agent wrote
-  would be gone or changed, else records the changed lines as this agent's. Lines are found by their text, not their number,
-  so edits above them do not matter. If the tool's input cannot be followed, the whole file counts. A claim ends when the
+  would be gone or changed, or lines that it deleted would come back in the same place; else records the changed lines as this
+  agent's. A claim is its text and the line it starts at, which is moved along with every edit. After changes that no hook saw, the
+  nearest equal text counts. Only between equal lines next to each other can it not tell which is whose. If the tool's input cannot be followed, the whole file counts. A claim ends when the
   agent's task is done or after `auto_lock_minutes` (default 10) without another edit, 2 minutes if somebody waits;
 - cannot see changes made by shell commands beforehand; the file watcher reports those afterwards. Two edits in different
   places can still disagree in meaning: that is what tests and the final debate are for;
-- for Claude Code additionally delivers unread mail (`UserPromptSubmit`, `PostToolUse`) and implements the
-  Stop gate (see [protocol.md](protocol.md));
+- for Claude Code additionally delivers unread mail (`UserPromptSubmit`, `PostToolUse`), repeats the rules after a compaction
+  (`SessionStart`) and implements the Stop gate (see [protocol.md](protocol.md)); for Antigravity it does the same with `PreInvocation`
+  and `Stop`, except for the rules (`_agy_turn`);
+- runs for nearly every tool call, so `main()` skips the command line parser for it, modules it does not need load on first use
+  (`_Lazy`), and the agent's record is written at most every 15 seconds;
 - never breaks the agent: errors and anything slower than a 2-second budget allow the call.
 
 ## File watcher

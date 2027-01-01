@@ -4,7 +4,7 @@ Any agent that can run a shell command can use Warren: it runs `wrn ...` and rea
 layers make the experience better, and you can mix them:
 
 1. **Instructions**: the agent knows the rules (`wrn rule --for <name>`) and, for Claude Code, has the skill.
-2. **Hooks**: Warren sees what the agent does, enforces file locks before an edit happens, and (Claude Code)
+2. **Hooks**: Warren sees what the agent does, enforces file locks before an edit happens, and (Claude Code, Antigravity)
    delivers mail into the conversation and keeps the agent from stopping in the middle of a debate.
 3. **MCP**: the agent calls Warren as a tool instead of through its shell.
 
@@ -48,12 +48,13 @@ wrn hook-install --settings .claude/settings.json   # or a project-level setting
 wrn hook-install --remove   # take it out again
 ```
 
-This registers `wrn hook` for four events:
+This registers `wrn hook` for five events (after an update, run it again: older installs are brought up to date):
 
 | Event | What Warren does |
 |---|---|
-| `PreToolUse` | Records the call. Refuses an edit/write that would change lines another agent is working on (or a file it locked), naming the owner; otherwise claims the changed lines for this agent. |
+| `PreToolUse` | Only before edits, shell commands and questions; reading and searching start no hook. Records the call. Refuses an edit/write that would change lines another agent is working on (or a file it locked), naming the owner; otherwise claims the changed lines for this agent. |
 | `PostToolUse` | Records the result, then injects any unread Warren mail into Claude's context (marked read). |
+| `SessionStart` | Only after Claude compacted its conversation: repeats the rules and lists what is open for this agent, because both were in the part that is gone. |
 | `UserPromptSubmit` | Injects unread mail when you type something. |
 | `Stop` | Blocks the stop while Claude owes a vote or a stance in an open debate, or while a debate it is in is still open and no `wrn wait` is running for it, or when mail arrived at the last moment. |
 
@@ -76,9 +77,17 @@ wrn hook-install --kind agy      # Antigravity: ~/.gemini/config/hooks.json
 wrn hook-install --kind gemini   # Gemini CLI:  ~/.gemini/settings.json (BeforeTool / AfterTool)
 ```
 
-Agents that joined as `--kind gemini` are matched by the Antigravity hook too, and vice versa. These hooks
-record activity and enforce locks; they do not inject mail, so Gemini agents should `wrn check` between steps
-and `wrn wait --for <name> --timeout N` when idle.
+Agents that joined as `--kind gemini` are matched by the Antigravity hook too, and vice versa. Both
+record activity and enforce locks. The Antigravity hook also brings mail:
+
+| Event | What Warren does |
+|---|---|
+| `PreInvocation` | Before each call of the model: injects unread mail as a system message (marked read). |
+| `Stop` | Keeps the turn going, for the same reasons as in Claude Code, but asks only once per turn; after that only new mail does. A turn that the user cancelled or an error ended stays ended. |
+
+Mail goes only to the agent that joined from that conversation. An older install lacks these two events: run
+`wrn hook-install --kind agy` again (`wrn doctor` says so). Warren cannot wake an idle conversation, so listen with `wrn wait`.
+The Gemini CLI hook brings no mail: there, `wrn check` between steps and `wrn wait --for <name> --timeout N` when idle. Other `wrn` commands mention unread mail on stderr.
 
 Prefer MCP? See [MCP](#mcp) below.
 

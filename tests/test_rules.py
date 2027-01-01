@@ -10,8 +10,9 @@ from wrnlib import ROOT, warren_module, wrn
 W = warren_module()
 
 
-def test_rules_and_skill_fit_in_3_kb() -> None:
-    size = len(W.RULES_MD.encode()) + (ROOT / "skill" / "SKILL.md").stat().st_size
+@pytest.mark.parametrize("skill", ["SKILL.md", "antigravity/SKILL.md", "agents/SKILL.md"])
+def test_rules_and_skill_fit_in_3_kb(skill: str) -> None:
+    size = len(W.RULES_MD.encode()) + len((ROOT / "skill" / skill).read_bytes().replace(b"\r\n", b"\n"))
     assert size <= 3072, f"{size} bytes: every agent pays for this in every session; move details to TOPICS"
     assert all(len(text) <= 520 for text in W.TOPICS.values()), {k: len(v) for k, v in W.TOPICS.items() if len(v) > 520}
 

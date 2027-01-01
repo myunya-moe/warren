@@ -6,7 +6,7 @@ description: "Warren (wrn): work with other coding agents (Claude Code, Gemini/A
 # Warren
 
 1. No `.warren/` here or in a parent folder → `wrn setup`.
-2. `wrn agents`, then `wrn join <name> --kind claude --role "<your job>"`. Name: what the user called you, else `claude`, `claude-2`, ...
+2. `wrn join <name> --kind claude --role "<your job>"`. Name: what the user called you, else `claude`, `claude-2` if taken.
 3. `wrn rule`, and follow it all session. `wrn status` shows what is open.
 
 In Claude Code:

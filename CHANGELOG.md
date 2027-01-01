@@ -23,9 +23,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   locked and recorded under their own name, and the hook brings each its own mail.
 - `wrn lock add <folder>` covers the files inside, and patterns such as `src/*.py` work in PowerShell and cmd too.
 - `wrn lock list` and the notice about a shared file say which lines each agent holds.
+- After Claude Code compacts a conversation, the hook repeats the rules and lists what is open for the agent.
+- `wrn debate open|propose --unverified "<text>"`: what nobody could check. It is part of the agreed text, so the user and `DECISIONS.md` get it.
+- One-line reminders: a task without a description, and a finished task whose changes nobody reviewed.
+- **Antigravity gets its mail by itself**, before each call of the model, and is asked once before it ends a turn in which somebody still
+  waits for its answer. Run `wrn hook-install --kind agy` again to get this.
+- Agents whose hook brings no mail (all but Claude Code and Antigravity) are told about unread mail when they use another `wrn` command.
 - `wrn who` works as `wrn agents`, and commands that only show something accept `--from <name>`.
 
 ### Changed
+- Less to read: about a sixth fewer tokens for the same session. Messages explain how to answer only what is still open, and
+  `wrn status` has one line about monitoring (`-v` shows each agent's).
+- `wrn task claim` prints the task, so that no second command is needed.
+- `wrn wait` no longer ends because somebody joined or claimed a task; that comes along with the next message.
+- The hook takes about a third less time, and reading and searching start only one instead of two. **Run `wrn hook-install` again**
+  to get this and the rules after a compaction; `wrn doctor` says if it is needed.
+- A shell command that runs for up to 30 minutes counts as work. Its agent used to lose task and files after about 15.
+  If the Claude process itself is gone, this does not apply.
 - After a second tie, or with fewer than two votes, the author of a poll picks and the user is asked afterwards. It used to wait for the user.
 - A vanished agent no longer holds up reviews. A silent reviewer is asked, then marked absent; the others' approvals count,
   and if nobody is left the author is told to ask somebody else.
@@ -41,6 +55,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Agents are told that agreeing in a debate accepts the text as written, and that changes need `debate propose`.
 
 ### Fixed
+- Edits in Antigravity went past line claims and `wrn lock`, because the names of its tools' fields were unknown.
+- Line claims: an edit was refused because an equal line somewhere else belonged to another agent, and a change to one of two
+  overlapping equal blocks was let through, as was destroying a line while an equal one was added elsewhere. Deleted lines could be brought back from an old copy. Changing one line of your own
+  block gave up the rest of it.
+- In Antigravity, `join` and `doctor` asked for the Gemini CLI hook.
 - The background watcher never looked for silent agents, so nothing was freed unless some agent was in `wrn wait`.
 - The watcher could take git's index lock and make an agent's `git commit` fail.
 - `wrn wait` ends when the Claude session that started it has ended. It used to keep the dead agent "alive" and swallow its mail.

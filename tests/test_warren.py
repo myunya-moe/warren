@@ -372,7 +372,7 @@ def test_wait_flock_multi_waiter_and_sigkill(proj: Path) -> None:
         assert until(lambda: "waiting" in gemini_line())
         p1.kill()
         p1.wait(timeout=5)
-        assert "waiting" in [l for l in wrn(proj, "agents").stdout.splitlines() if l.startswith("gemini")][0]
+        assert until(lambda: "waiting" in gemini_line())  # p2 may have started later than p1
         p2.kill()
         p2.wait(timeout=5)
         assert "waiting" not in [l for l in wrn(proj, "agents").stdout.splitlines() if l.startswith("gemini")][0]
@@ -842,7 +842,8 @@ def test_activity_command_filters_and_status_line(proj: Path) -> None:
     assert "make" in out and "a.py" not in out
     assert len(wrn(proj, "activity", "--json").stdout.splitlines()) == 2
     st = wrn(proj, "status").stdout
-    assert "monitor: watch off" in st and "1단계" in st
+    assert "monitor: watch off" in st and "1단계" not in st
+    assert "1단계" in wrn(proj, "status", "-v").stdout
     assert wrn(proj, "activity", "--prune", "0").returncode == 0
 
 

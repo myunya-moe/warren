@@ -237,14 +237,15 @@ examples:
 ## `wrn status`
 
 ```text
-usage: wrn status [-h] [--dir DIR] [--reap]
+usage: wrn status [-h] [--dir DIR] [--reap] [-v]
 
 One-screen overview: agents, open debates, tasks, reviews, questions, polls, floor and locks.
 
 options:
-  -h, --help  show this help message and exit
-  --dir DIR   tunnel dir (.warren); default $WARREN_DIR or nearest .warren/ upward
-  --reap      also reap stale agents before displaying status
+  -h, --help     show this help message and exit
+  --dir DIR      tunnel dir (.warren); default $WARREN_DIR or nearest .warren/ upward
+  --reap         also reap stale agents before displaying status
+  -v, --verbose  also show what each agent is doing and how it is monitored
 
 examples:
   wrn status
@@ -900,7 +901,7 @@ examples:
 
 ```text
 usage: wrn debate open [-h] [--dir DIR] [--from ME] [--body BODY] [--file BODY_FILE]
-                       [--type {decision,done}] [--to TO]
+                       [--type {decision,done}] [--to TO] [--unverified TEXT]
                        title
 
 positional arguments:
@@ -916,6 +917,7 @@ options:
   --file BODY_FILE
   --type {decision,done}
   --to TO
+  --unverified TEXT     what nobody could check; it stays in the agreed text, and the user is told
 ```
 
 ### `wrn debate say`
@@ -939,7 +941,9 @@ options:
 ### `wrn debate propose`
 
 ```text
-usage: wrn debate propose [-h] [--dir DIR] [--from ME] [--body BODY] [--file BODY_FILE] id
+usage: wrn debate propose [-h] [--dir DIR] [--from ME] [--body BODY] [--file BODY_FILE]
+                          [--unverified TEXT]
+                          id
 
 positional arguments:
   id
@@ -952,6 +956,7 @@ options:
                         Claude Code / Antigravity session)
   --body BODY           text (use '-' for stdin)
   --file BODY_FILE
+  --unverified TEXT     what nobody could check; it stays in the agreed text, and the user is told
 ```
 
 ### `wrn debate agree`

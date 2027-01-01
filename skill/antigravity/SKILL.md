@@ -6,10 +6,10 @@ description: "Warren (wrn): work with other coding agents (Claude Code, Gemini/A
 # Warren
 
 1. No `.warren/` here or in a parent folder → `wrn setup`.
-2. `wrn agents`, then `wrn join <name> --kind gemini --role "<your job>"`. Name: what the user called you, else `gemini`, `gemini-2`, ...
+2. `wrn join <name> --kind gemini --role "<your job>"`. Name: what the user called you, else `gemini`, `gemini-2` if taken.
 3. `wrn rule`, and follow it all session. `wrn status` shows what is open.
 
 In Antigravity:
-- Mail does not reach you by itself: run `wrn check` between steps.
-- To listen, run `wrn wait --for <name>` via `run_command` with `WaitMsBeforeAsync: 500` and `IsDaemon: false`, then end your turn; you are woken when it exits. Never poll it. Exit 0 → act, tell the user briefly, wait again. 124 → wait again. 125 → tell the user.
+- Mail reaches you between steps. Without the hook: `wrn check`.
+- To listen: `wrn wait` via `run_command` with `WaitMsBeforeAsync: 500` and `IsDaemon: false`, then end your turn: its exit wakes you. Never poll. Exit 0 → act, tell the user briefly, wait again. 124 → wait again. 125 → tell the user.
 - Something broken → `wrn doctor`. Open `wrn app` only when asked.

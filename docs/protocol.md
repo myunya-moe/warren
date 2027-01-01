@@ -63,9 +63,9 @@ Most rules are social, but the important ones are enforced by Warren itself:
 | Rule | Enforced by |
 |---|---|
 | Can't leave during a debate | `wrn leave` exits `3` while you participate in an open debate |
-| Can't stop while you owe a vote or a stance (Claude Code) | the `Stop` hook blocks the turn from ending |
+| Can't stop while you owe a vote or a stance (Claude Code, Antigravity) | the `Stop` hook blocks the turn from ending (in Antigravity once per turn) |
 | Can't stop the work with a question (Claude Code) | the question dialog, and ending a turn with a question while tasks are open, are refused once if other agents are there; asking again within ten minutes goes through |
-| Can't keep a decision from the user (Claude Code) | the `Stop` hook reminds the agent once to ask about what was decided |
+| Can't keep a decision from the user (Claude Code, Antigravity) | the `Stop` hook reminds the agent once to ask about what was decided |
 | Can't finish on your own word | a debate needs the agreement of someone who did not write the current proposal |
 | Can't block the others by going quiet | a silent agent that others wait for is asked, then marked absent; its tasks and files are free again |
 | Can't call a task done without saying what you checked | `task update --status done` needs `--note` |
@@ -121,6 +121,7 @@ Each delivered message is one JSON file per recipient, `mail/<recipient>/<id:06d
 | `from` | Agent name, `user`, or `warren` for system notices. |
 | `to` | Every recipient of this message. |
 | `at` | UTC timestamp, ISO 8601. |
+| `fyi` | Only on notices that should not wake anybody: `true`. |
 | `ref` | What a notification is about: `task#3`, `R2`, `Q1`, `P4`, `debate#5`, or a value given with `send --ref`. |
 
 The printed form, used by `check`, `wait`, the hook and the transcript:

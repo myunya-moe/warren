@@ -98,6 +98,108 @@ def test_crlf_files_and_codex_patches_are_compared_too(team: Path) -> None:
     assert h["parts"] == ["one = 11"] and not h.get("whole")
 
 
+TWINS = "def f():\n    x = 1\n    return None\n\n\ndef g():\n    y = 2\n    return None\n"
+
+
+def test_an_equal_line_elsewhere_is_not_the_same_line(team: Path) -> None:
+    write(team, "eve", TWINS, "twins.py")
+    wrn(team, "leave", "--for", "eve")
+    assert edit(team, "ann", "    x = 1\n    return None", "    x = 1\n    # ann\n    return None\n    return None", "twins.py") == ""
+    assert edit(team, "bob", "    y = 2\n    return None", "    y = 2\n    return y", "twins.py") == ""  # the same text, but not ann's line
+    assert "ann" in edit(team, "bob", "    # ann\n    return None", "    return None", "twins.py")
+
+
+def test_claimed_lines_are_found_again_after_edits_above_them(team: Path) -> None:
+    write(team, "eve", TWINS, "twins.py")
+    wrn(team, "leave", "--for", "eve")
+    assert edit(team, "ann", "    y = 2\n    return None", "    y = 2\n    return None  # ann", "twins.py") == ""
+    assert edit(team, "bob", "def f():", "import os\nimport re\n\n\ndef f():", "twins.py") == ""
+    f = team / "twins.py"
+    f.write_bytes(b"# by hand, no hook saw it\n" + f.read_bytes())
+    listed = wrn(team, "lock", "list").stdout
+    assert "ann (" in listed and "13" in listed, listed
+    assert "ann" in edit(team, "bob", "    return None  # ann", "    return 3", "twins.py")
+    assert edit(team, "bob", "    x = 1\n    return None", "    x = 1\n    return x", "twins.py") == ""
+
+
+def test_changing_one_line_of_your_own_block_keeps_the_rest_yours(team: Path) -> None:
+    block = "def new():\n    first = 1\n    second = 2\n    third = 3\n    return third\n"
+    assert edit(team, "ann", "COMMANDS", block + "\n\nCOMMANDS") == ""
+    assert edit(team, "ann", "    second = 2", "    second = 22") == ""
+    assert "ann" in edit(team, "bob", "    first = 1", "    first = 0")
+    assert "ann" in edit(team, "bob", "    return third", "    return 0")
+    assert edit(team, "bob", "    return 2", "    return 20") == ""
+
+
+def test_deleted_lines_do_not_come_back_from_an_old_copy(team: Path) -> None:
+    assert edit(team, "ann", "def b():\n    return 2\n\n\n", "") == ""
+    assert "ann" in write(team, "bob", CLI + "# bob\n")  # written from a copy that still has b()
+    assert write(team, "bob", (team / "cli.py").read_text(encoding="utf-8") + "# bob\n") == ""
+    assert edit(team, "ann", "COMMANDS", "def b():\n    return 2\n\n\nCOMMANDS") == ""  # she may bring them back herself
+
+
+def test_an_equal_copy_elsewhere_does_not_make_up_for_a_destroyed_line(team: Path) -> None:
+    edit(team, "ann", "    return 1", "    return x")
+    text = (team / "cli.py").read_text(encoding="utf-8")
+    assert "ann" in write(team, "bob", text.replace("return x", "return 999").replace("return 2", "return x"))
+    edit(team, "ann", "    return x", "    x = 1\n    return x + 1")
+    text = (team / "cli.py").read_text(encoding="utf-8")
+    assert "ann" in write(team, "bob", text.replace("    x = 1\n", "    x = 1\n    x += 1\n") + "    x = 1\n    return x + 1\n")
+    assert write(team, "bob", text + "    x = 1\n    return x + 1\n") == ""  # a copy alone harms nobody
+
+
+def test_an_equal_line_next_to_it_does_not_make_up_for_it_either(team: Path) -> None:
+    W = sibling("warren_activity").W
+    far = [f"n{i}" for i in range(10)]
+    old = ["def f():", "    return x", "    return x", *far]
+    for new in (["def f():", "    return 999", "    return x", *far, "    return x"], ["def f():", "    return x", *far, "    return x"]):
+        a, b = W._Lines("\n".join(old)), W._Lines("\n".join(new))
+        assert W._undoes({"parts": ["    return x"], "parts_at": [1]}, a, b, W._changes(a.all, b.all))
+
+
+def test_deleted_lines_may_be_written_somewhere_else(team: Path) -> None:
+    far = "".join(f"n{i} = {i}\n" for i in range(30))
+    write(team, "eve", "a = 1\ndef dead():\n    return 42\n" + far, "old.py")
+    wrn(team, "leave", "--for", "eve")
+    assert edit(team, "ann", "def dead():\n    return 42\n", "", "old.py") == ""
+    assert "ann" in write(team, "bob", "a = 2\ndef dead():\n    return 42\n" + far, "old.py")
+    assert write(team, "bob", "a = 2\n" + far + "def dead():\n    return 42\n", "old.py") == ""
+
+
+def test_claims_made_by_0_2_0a1_still_count(team: Path) -> None:
+    edit(team, "ann", "    return 1", "    return 10  # ann")
+    f = team / ".warren" / "locks.json"
+    locks = read_json(f)
+    for k in ("parts_at", "gone", "gone_at"):
+        locks["cli.py"]["by"]["ann"].pop(k)
+    f.write_text(json.dumps(locks), encoding="utf-8")
+    assert "ann" in edit(team, "bob", "return 10  # ann", "return 11")
+    assert edit(team, "bob", "    return 2", "    return 20") == ""
+
+
+def test_edits_in_antigravity_respect_lines_and_locks(team: Path) -> None:
+    def agy(tool: str, **args) -> str:
+        ev = {"conversationId": "g1", "workspacePaths": [str(team)], "toolCall": {"name": tool, "args": {"Path": str(team / "cli.py"), **args}}}
+        out = wrn(team, "hook", "--kind", "agy", "--event", "pre", input_text=json.dumps(ev)).stdout
+        return json.loads(out)["reason"] if out.strip() else ""
+    wrn(team, "join", "gem", "--kind", "gemini", env={"ANTIGRAVITY_CONVERSATION_ID": "g1"})
+    edit(team, "ann", "    return 1", "    return 10  # ann")
+    assert "ann" in agy("edit_file", Target="return 10  # ann", Replacement="return 1")
+    assert "ann" in agy("edit_file", Edits=[{"Target": "return 2", "Replacement": "return 3"}, {"Target": "return 10  # ann", "Replacement": ""}])
+    assert "ann" in agy("write_file", Content=CLI, Overwrite=True)
+    assert agy("write_file", Content="# more\n", Append=True) == ""
+    assert agy("edit_file", Target="    return 2", Replacement="    return 20") == ""
+    wrn(team, "lock", "add", "other.py", "--for", "ann")
+    assert "ann" in agy("edit_file", Path=str(team / "other.py"), Target="a", Replacement="b")
+    act = sibling("warren_activity")
+    assert act.after_edit("edit_file", {"Target": "a", "Replacement": "b"}, "a a", "x") == "b b"  # it replaces every match
+    swap = {"Edits": [{"Target": "a", "Replacement": "b"}, {"Target": "b", "Replacement": "c"}]}
+    assert act.after_edit("edit_file", swap, "a b", "x") == "b c"  # each Target is looked up in the text before the call
+    assert act.after_edit("edit_file", {"Edits": [*swap["Edits"], {"Target": "?", "Replacement": ""}]}, "a b", "x") is False  # all or none
+    assert act.after_edit("edit_file", {"Edits": [{"Target": "a b", "Replacement": ""}, {"Target": "b", "Replacement": ""}]}, "a b", "x") is False
+    assert "cli.py" in wrn(team, "activity", "--agent", "gem").stdout
+
+
 def test_simultaneous_edits_of_the_same_line_have_one_winner(team: Path) -> None:
     W, act, root = sibling("warren_activity").W, sibling("warren_activity"), team / ".warren"
 

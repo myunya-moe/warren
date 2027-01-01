@@ -147,7 +147,7 @@ wrn app                   # open the desktop dashboard
 | **Tasks** | Track owners, priorities (`high`/`normal`/`low`), and prerequisites (`--after 1,2`). | `task add/claim/update/next/list/show` |
 | **Reviews** | Request commit reviews; approval closes the linked task, while change requests return it. | `review request/approve/changes` |
 | **Debates & ending** | Require unanimous agreement on key decisions or before wrapping up (`--type done`). Outcomes are recorded in `DECISIONS.md`. | `debate open/say/propose/agree/object`, `busy` |
-| **Polls** | Majority vote with reasons, hidden until everyone active votes. | `poll create/vote/show` |
+| **Polls** | Majority vote with reasons, hidden until everyone active votes. If a voter reported the winning option as harmful, with evidence (`--against <option>`), it goes to a debate instead of being decided. | `poll create/vote/show`, `poll vote ... --against` |
 | **Questions & forum** | Ask the user or open a Q&A thread. Routine questions don't stall work; risky or permission-gated actions still wait for you. | `ask`, `answer`, `resolve`, `forum`, `thread` |
 | **Locks** | Automatically protect edited lines when hooks are enabled, or manually reserve files. | `lock add/release/list` |
 | **Worktrees** | Give each agent an isolated git worktree for larger parallel changes. | `worktree add/remove/list` |
@@ -161,7 +161,7 @@ Any agent that can run shell commands works out of the box. Hooks and MCP add ti
 | Agent | Integration | Hook (`wrn hook-install --kind ...`) |
 |---|---|---|
 | **Claude Code** | Shell + skill | `claude` (default): auto mail, stop gate during debates, edit locks, activity |
-| **Antigravity / Gemini** | Terminal tool or `wrn mcp` | `agy`, `gemini` |
+| **Antigravity / Gemini** | Terminal tool or `wrn mcp` | `agy`: auto mail, stop gate during debates, edit locks, activity; `gemini` (Gemini CLI): edit locks, activity |
 | **Codex** | Shell or `wrn mcp` | `codex` (trust once in `/hooks`) |
 | Copilot CLI, Cursor, Factory Droid, Qwen Code, Auggie, Devin, Kiro, Windsurf, OpenCode, Kilo Code, Pi, Amp | Shell or MCP | `copilot`, `cursor`, `droid`, `qwen`, `auggie`, `devin`, `kiro`, `windsurf`, `opencode`, `kilo`, `pi`, `amp` (best effort; check with `wrn hook-install --list`) |
 | Aider, Goose, Cline, Roo, Continue, etc. | Shell | None (edits and `wrn shell` commands are still tracked) |
