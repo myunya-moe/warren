@@ -33,19 +33,14 @@ from pathlib import Path
 
 class _Lazy:
     """A standard module that is loaded when first used. The hook starts this program for every tool call of every agent
-    and needs none of these; loading them all took a third of its time."""
+    and needs none of these; loading them all took a third of its time. What a test replaces here stays here: the module
+    itself keeps its own."""
 
     def __init__(self, name: str) -> None:
-        object.__setattr__(self, "_name", name)
-
-    def _load(self):
-        return sys.modules.get(self._name) or __import__(self._name)
+        self._name = name
 
     def __getattr__(self, attr: str):
-        return getattr(self._load(), attr)
-
-    def __setattr__(self, attr: str, value) -> None:  # tests replace functions of these modules
-        setattr(self._load(), attr, value)
+        return getattr(sys.modules.get(self._name) or __import__(self._name), attr)
 
 
 argparse, difflib, glob, hashlib, html, io, platform, secrets, shlex, shutil, signal, subprocess = map(_Lazy, (
