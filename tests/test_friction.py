@@ -6,12 +6,13 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from test_consensus import later
-from wrnlib import ROOT, box, clean_env, read_json, sibling, warren_module, wrn
+from wrnlib import ROOT, box, clean_env, read_json, sibling, until, warren_module, wrn, wrn_popen
 
 W = warren_module()
 
@@ -101,6 +102,35 @@ def test_wait_sleeps_through_joins_and_claims_but_not_through_mail(duo: Path) ->
     wrn(duo, "send", "--from", "bob", "--to", "ann", "--body", "hello")
     r = wrn(duo, "wait", "--for", "ann", "--timeout", "0.2", "--poll", "0.02")
     assert r.returncode == 0 and "hello" in r.stdout and "eve" in r.stdout and "#1" in r.stdout  # nothing is lost
+
+
+def test_wait_wakes_at_once_when_it_looks_while_the_mail_is_being_written(duo: Path, monkeypatch) -> None:
+    root, real = duo / ".warren", W._write_json
+
+    def slow(path, *a, **k):
+        if "mail" in Path(path).parts:
+            time.sleep(1)  # the counter has moved, the mail is not there yet
+        return real(path, *a, **k)
+    p = wrn_popen(duo, "wait", "--for", "ann", "--timeout", "30", "--poll", "0.02", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert until(lambda: W._is_waiting(root, "ann"))
+        time.sleep(0.5)
+        monkeypatch.setattr(W, "_write_json", slow)
+        W.deliver(root, "bob", ["ann"], "hello")
+        sent = time.monotonic()
+        out = p.communicate(timeout=40)[0]
+        assert p.returncode == 0 and "hello" in str(out)
+        assert time.monotonic() - sent < 6  # the safety scan would find it after 10
+    finally:
+        p.kill()
+
+
+def test_threads_never_see_a_half_loaded_module(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "slow_to_load.py").write_text("import time\ntime.sleep(0.5)\nvalue = 1\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    lazy = W._Lazy("slow_to_load")
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(lambda _: lazy.value, range(4))) == [1] * 4
 
 
 def test_who_waits_alone_is_woken_by_company(tmp_path: Path) -> None:

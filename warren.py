@@ -40,7 +40,7 @@ class _Lazy:
         self._name = name
 
     def __getattr__(self, attr: str):
-        return getattr(sys.modules.get(self._name) or __import__(self._name), attr)
+        return getattr(__import__(self._name), attr)  # import waits for a thread that is still loading it
 
 
 argparse, difflib, glob, hashlib, html, io, platform, secrets, shlex, shutil, signal, subprocess = map(_Lazy, (
@@ -1522,7 +1522,9 @@ def cmd_wait(root: Path, me: str, timeout: float, poll: float, watch: str | None
             seq = _msgseq(root)
             if seq is None or seq != seen_seq or time.monotonic() - last_scan >= 10:  # + a periodic safety scan
                 seen_seq, last_scan = seq, time.monotonic()
-                msgs = _consume_unread(root, me) if _has_news(root, me) else []
+                with _locked(root):  # the counter moves before the mail is written: without the lock it looks like no news
+                    news = _has_news(root, me)
+                msgs = _consume_unread(root, me) if news else []
                 if msgs:
                     _print_msgs(root, me, msgs)
                     _touch(root, me)
